@@ -236,6 +236,25 @@ class TransportTests(unittest.TestCase):
         client._dispatch({"event": "capabilities", "signed_ready": True})
         self.assertEqual(events, [])
 
+    def offline_events(self, *codes, fail=True):
+        client, calls = self.make(), []
+        client.on_connect = lambda *args: calls.append(("connect", args[3]))
+        client.on_disconnect = lambda *args: calls.append(("disconnect", args[2]))
+        if fail:
+            client.on_connect_fail = lambda *args: calls.append(("fail",))
+        for code in codes:
+            client._dispatch({"event": "disconnected", "rc": code})
+        return calls
+
+    def test_refused_login_is_reported_like_paho(self):
+        self.assertEqual(self.offline_events(5), [("connect", 5), ("disconnect", 5)])
+        # ha-bambulab before 3.0.1 treats every on_connect as a success.
+        self.assertEqual(self.offline_events(5, fail=False), [("disconnect", 5)])
+
+    def test_failed_reconnects_are_reported(self):
+        self.assertEqual(self.offline_events(7, 7, 7), [("disconnect", 7), ("fail",), ("fail",)])
+        self.assertEqual(self.offline_events(7, 7, fail=False), [("disconnect", 7)])
+
     def test_platform_selection(self):
         self.assertEqual(runtime.architecture("x86_64"), "amd64")
         self.assertEqual(runtime.architecture("arm64"), "aarch64")

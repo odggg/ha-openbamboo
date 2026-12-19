@@ -30,9 +30,20 @@ def extract(path, classname, names):
 
 class ContractTests(unittest.TestCase):
     def test_reviewed_upstream_methods_match_inspect_contract(self):
-        source = extract(ROOT / "tests/fixtures/upstream_bambu_client.py.txt", "BambuClient",
-                         {"connect", "try_connection"})
-        source += extract(ROOT / "tests/fixtures/upstream_print_fun.py.txt", "PrintFun",
+        for suffix in ("", "_3.0.1"):
+            with self.subTest(suffix=suffix):
+                self.check(suffix, suffix)
+
+    def test_mixed_releases_are_rejected(self):
+        with self.assertRaises(patch.IncompatibleUpstream):
+            self.check("", "_3.0.1")
+
+    def check(self, connect, try_connection):
+        client = "tests/fixtures/upstream_bambu_client{}.py.txt"
+        source = extract(ROOT / client.format(connect), "BambuClient", {"connect"})
+        source += extract(ROOT / client.format(try_connection), "BambuClient",
+                          {"try_connection"}).replace("class BambuClient:\n", "")
+        source += extract(ROOT / f"tests/fixtures/upstream_print_fun{connect}.py.txt", "PrintFun",
                           {"mqtt_signature_required"})
         with tempfile.TemporaryDirectory() as tmp:
             filename = Path(tmp) / "reviewed_upstream.py"
@@ -41,6 +52,6 @@ class ContractTests(unittest.TestCase):
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
             patch.check_contract(module, module)
-            module.BambuClient.connect = self.test_reviewed_upstream_methods_match_inspect_contract
+            module.BambuClient.connect = self.check
             with self.assertRaises(patch.IncompatibleUpstream):
                 patch.check_contract(module, module)

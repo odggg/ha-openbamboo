@@ -47,6 +47,8 @@ class OpenBambooClient:
         self.state_root, self.credentials = Path(state_root), Path(credentials)
         self.rpc_timeout = rpc_timeout
         self.on_connect: Callable | None = None
+        # Only ha-bambulab 3.0.1+ sets this one.
+        self.on_connect_fail: Callable | None = None
         self.on_disconnect: Callable | None = None
         self.on_message: Callable | None = None
         self.signed_ready = False
@@ -266,9 +268,18 @@ class OpenBambooClient:
             self.machine_state = None
             self._connected = self.signed_ready = False
             self._discard_queued()
+            rc = int(event.get("rc", 7))
             if self.on_disconnect and not self._disconnect_sent:
                 self._disconnect_sent = True
-                self.on_disconnect(self, None, int(event.get("rc", 7)))
+                if rc == 5 and self.on_connect_fail and self.on_connect:
+                    # Paho reports a refused login through on_connect first.
+                    # ha-bambulab 3.0.1+ reads the reason there; after an earlier
+                    # successful login it would otherwise keep retrying.
+                    self.on_connect(self, None, {}, rc)
+                self.on_disconnect(self, None, rc)
+            elif self.on_connect_fail and not self._stop.is_set():
+                # Already offline: the worker's own reconnect attempt failed.
+                self.on_connect_fail(self, None)
         elif kind == "capabilities":
             previous = self.signed_ready
             self.signed_ready = bool(event.get("signed_ready")) and self._connected

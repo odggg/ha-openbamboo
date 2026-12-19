@@ -1,0 +1,95 @@
+@dataclass
+class PrintFun:
+    """Contains parsed _values from the print->fun sensor"""
+    _value: str
+    _int_value: int
+    _encryption_enabled: bool
+    _fired_encryption_enabled_event: bool
+    _flag3_authorization_control: bool
+    _fun2_value: str
+
+    def __init__(self, client):
+        self._value = ""
+        self._fun2_value = ""
+        self._client = client
+        self._encryption_enabled = False
+        self._int_value: int = 0
+        self._fired_encryption_enabled_event = False
+        self._flag3_authorization_control = False
+
+    def print_update(self, data: dict) -> bool:
+        old_data = f"{self.__dict__}"
+        self._value = data.get("fun", str(self._value))
+        self._int_value = int(self._value, 16) if self._value else 0
+
+        # "fun2" is only present in full status frames, so keep the last value.
+        fun2 = data.get("fun2")
+        if isinstance(fun2, str):
+            self._fun2_value = fun2
+
+        # Some firmware reports an empty "fun" and signals the newer authorization
+        # control system through bit 16 of "flag3" instead. "flag3" is only present
+        # in full status frames, so keep the last value across incremental frames,
+        # but follow it both ways: enabling developer mode clears the bit.
+        flag3 = data.get("flag3")
+        if isinstance(flag3, int):
+            self._flag3_authorization_control = (flag3 & Print_Flag3_Values.AUTHORIZATION_CONTROL_ENABLED) != 0
+
+        if self._value:
+            # "fun" is authoritative whenever the printer reports it.
+            self._encryption_enabled = (self._int_value & Print_Fun_Values.MQTT_SIGNATURE_REQUIRED) != 0
+        else:
+            self._encryption_enabled = self._flag3_authorization_control
+
+        if self._encryption_enabled and not self._fired_encryption_enabled_event:
+            self._fired_encryption_enabled_event = True
+            self._client.callback("event_printer_mqtt_encryption_enabled")
+        elif not self._encryption_enabled and self._fired_encryption_enabled_event:
+            # Signing is no longer required (e.g. developer mode was turned on). The
+            # control entities were skipped at setup, so let the coordinator reload.
+            self._fired_encryption_enabled_event = False
+            self._client.callback("event_printer_mqtt_encryption_disabled")
+
+        return (old_data != f"{self.__dict__}")
+
+    @property
+    def mqtt_signature_required(self) -> bool:
+        return self._encryption_enabled
+
+    @property
+    def remote_drying_advertised(self) -> bool:
+        """Whether the firmware advertises remote AMS drying (Bambu Studio's condition).
+
+        A missing flag doesn't prove that the command is ignored: drying starts on an X1C
+        that doesn't advertise it (PR #2411). Use Features.AMS_REMOTE_DRYING instead.
+        """
+        from .const import Print_Fun2_Values
+
+        try:
+            fun2 = int(
+                self._fun2_value.strip().removeprefix("0x").removeprefix("0X"), 16
+            )
+        except ValueError:
+            return False
+        return (fun2 & Print_Fun2_Values.REMOTE_DRYING) != 0
+
+
+
+# Example custom filament;
+# {
+#   "setting_id": "PFUS9be9e18f81828a",
+#   "version": "1.9.0.2",
+#   "update_time": "2024-03-30 11:54:22",
+#   "name": "ELEGOO PLA Black @Bambu Lab X1 Carbon 0.6 nozzle",
+#   "nickname": null,
+#   "base_id": null,
+#   "filament_vendor": "ELEGOO",
+#   "filament_id": "P9816594",
+#   "filament_type": "PLA",
+#   "filament_is_support": false,
+#   "nozzle_temperature": [
+#     190,
+#     240
+#   ],
+#   "nozzle_hrc": 3
+# },
