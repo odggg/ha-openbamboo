@@ -20,10 +20,18 @@ def method(path, classname, name):
     segment = "".join(source.splitlines(keepends=True)[start-1:node.end_lineno])
     return hashlib.sha256(textwrap.dedent(segment).encode()).hexdigest()
 
+REVIEWED = {
+    "2.2.26": ("upstream_bambu_client.py.txt", "upstream_print_fun.py.txt"),
+    "3.0.1": ("upstream_bambu_client_3.0.1.py.txt", "upstream_print_fun_3.0.1.py.txt"),
+}
+FIXTURES = ROOT / "tests/fixtures"
 contracts = {
-    "BambuClient.connect": method(ROOT / "tests/fixtures/upstream_bambu_client.py.txt", "BambuClient", "connect"),
-    "BambuClient.try_connection": method(ROOT / "tests/fixtures/upstream_bambu_client.py.txt", "BambuClient", "try_connection"),
-    "PrintFun.mqtt_signature_required": method(ROOT / "tests/fixtures/upstream_print_fun.py.txt", "PrintFun", "mqtt_signature_required"),
+    version: {
+        "BambuClient.connect": method(FIXTURES / client, "BambuClient", "connect"),
+        "BambuClient.try_connection": method(FIXTURES / client, "BambuClient", "try_connection"),
+        "PrintFun.mqtt_signature_required": method(FIXTURES / fun, "PrintFun", "mqtt_signature_required"),
+    }
+    for version, (client, fun) in REVIEWED.items()
 }
 (ROOT / "custom_components/bambu_open_network/upstream_contract.json").write_text(
-    json.dumps(contracts, indent=2) + "\n", encoding="utf-8")
+    json.dumps(contracts, indent=2) + "\n", encoding="utf-8", newline="\n")

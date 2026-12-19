@@ -21,14 +21,15 @@ def source_hash(value):
     return hashlib.sha256(textwrap.dedent(inspect.getsource(value)).encode()).hexdigest()
 
 def check_contract(client_module, model_module):
-    expected = json.loads((Path(__file__).with_name("upstream_contract.json")).read_text())
+    reviewed = json.loads((Path(__file__).with_name("upstream_contract.json")).read_text())
     actual = {
         "BambuClient.connect": source_hash(client_module.BambuClient.connect),
         "BambuClient.try_connection": source_hash(client_module.BambuClient.try_connection),
         "PrintFun.mqtt_signature_required": source_hash(
             model_module.PrintFun.mqtt_signature_required.fget),
     }
-    if actual != expected:
+    # Each reviewed release must match as a whole, never a mix of releases.
+    if actual not in reviewed.values():
         raise IncompatibleUpstream(
             "ha-bambulab transport interface changed. Update Bambu Open Network "
             "or disable this extension to use the original transport."
